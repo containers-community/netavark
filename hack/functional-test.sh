@@ -35,6 +35,9 @@ fi
 
 install -m 755 /dist/netavark_x86_64-unknown-linux-musl/netavark /usr/libexec/podman/netavark
 
+# su for the rootless run, pgrep for the tests; the image has neither.
+dnf install -y -q --setopt=install_weak_deps=False util-linux procps-ng >/dev/null
+
 # No systemd in this container: cgroupfs and file-based events and logs.
 mkdir -p /etc/containers/containers.conf.d
 cat >/etc/containers/containers.conf.d/50-test.conf <<'CONF'
