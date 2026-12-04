@@ -1,0 +1,13 @@
+# Tools for the build (Rust, cargo-zigbuild, zig, protoc, goreleaser, syft, cosign) and
+# the tests (bats). CI installs them with jdx/mise-action from mise.lock, which pins the
+# versions and the checksums of the downloads; Renovate updates both files. Locally, run
+# `mise install` once and the hack/ scripts with mise activated or through `mise exec --`.
+[tools]
+bats = "1.14.0"
+"aqua:protocolbuffers/protobuf/protoc" = "36.2"
+"cargo:cargo-zigbuild" = "0.24.1"
+cosign = "3.1.6"
+goreleaser = "2.20.3"
+rust = { version = "1.100.1", profile = "minimal" }
+syft = "1.57.2"
+zig = "0.17.0"
