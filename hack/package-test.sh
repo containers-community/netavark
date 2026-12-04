@@ -14,17 +14,18 @@ dist="$(realpath "$1")"
 version="$(jq -r .version "${dist}/metadata.json")"
 status=0
 
-check='set -e
-out="$(/usr/libexec/podman/netavark version)"
+# Runs in each container, after the install; VERSION comes from docker run -e.
+# shellcheck disable=SC2016 # expanded in the container
+check='out="$(/usr/libexec/podman/netavark version)"
 echo "${out}"
-grep -q "\"version\": \"'"${version}"'\"" <<<"${out}"
+grep -q "\"version\": \"${VERSION}\"" <<<"${out}"
 grep -q "\"target\": \"x86_64-unknown-linux-musl\"" <<<"${out}"
 command -v nft'
 
 for image in "${DEB_IMAGES[@]}"; do
   echo "=== ${image}" >&2
   # shellcheck disable=SC2086 # DOCKER_ARGS and APT_ARGS are split on purpose
-  docker run --rm ${DOCKER_ARGS:-} -v "${dist}:/dist:ro" "${image}" bash -c "set -e
+  docker run --rm ${DOCKER_ARGS:-} -e VERSION="${version}" -v "${dist}:/dist:ro" "${image}" bash -c "set -e
     export DEBIAN_FRONTEND=noninteractive
     apt-get ${APT_ARGS:-} update -qq
     apt-get ${APT_ARGS:-} install -y -qq netavark >/dev/null
@@ -36,7 +37,7 @@ done
 for image in "${RPM_IMAGES[@]}"; do
   echo "=== ${image}" >&2
   # shellcheck disable=SC2086 # DOCKER_ARGS is split on purpose
-  docker run --rm ${DOCKER_ARGS:-} -v "${dist}:/dist:ro" "${image}" bash -c "set -e
+  docker run --rm ${DOCKER_ARGS:-} -e VERSION="${version}" -v "${dist}:/dist:ro" "${image}" bash -c "set -e
     dnf install -y -q netavark >/dev/null
     dnf install -y -q /dist/netavark-${version}-1.x86_64.rpm >/dev/null
     rpm -q netavark
