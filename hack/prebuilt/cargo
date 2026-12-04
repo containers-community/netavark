@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Stand-in for cargo in the jobs that package and sign: goreleaser calls
+#   cargo zigbuild --target=<target> ... --bin=<binary>
+# and takes the binary from target/<target>/release/. This script puts the binary there
+# that test.yaml's build job compiled and tested (PREBUILT, set by the setup action), so
+# nothing is compiled, and no build script of a crate runs, in a job that holds the
+# signing key.
+set -euo pipefail
+
+command="${1:-}"
+target=""
+binary=""
+for arg in "$@"; do
+  case "${arg}" in
+  --target=*) target="${arg#--target=}" ;;
+  --bin=*) binary="${arg#--bin=}" ;;
+  esac
+done
+if [[ "${command}" != zigbuild || -z "${target}" || -z "${binary}" ]]; then
+  echo "prebuilt cargo: unexpected call: cargo $*" >&2
+  exit 1
+fi
+source="${PREBUILT:?}/${binary}_${target}/${binary}"
+if [[ ! -f "${source}" ]]; then
+  echo "prebuilt cargo: no ${source}" >&2
+  exit 1
+fi
+echo "prebuilt cargo: ${source} ($(sha256sum "${source}" | cut -d' ' -f1))" >&2
+install -D -m 755 "${source}" "target/${target}/release/${binary}"

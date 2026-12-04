@@ -99,9 +99,10 @@ hack/upstream-releases.sh            upstream releases to build
 hack/generate-systemd.sh             systemd units for the packages, from upstream's contrib/
 hack/functional-test.sh              runs test/functional.bats with podman and the built netavark
 hack/package-test.sh                 installs the built packages on Debian, Ubuntu, AlmaLinux and Fedora
+hack/prebuilt/                       stand-ins for cargo and rustup in the jobs that package and sign
 test/                                bats tests
 .github/actions/setup/               hide .build/ from Git, install the mise tools
-.github/workflows/test.yaml          build one release, run functional and package tests
+.github/workflows/test.yaml          build one release, run functional tests, package it, run package tests
 .github/workflows/ci.yaml            pull requests: test.yaml for the newest release per minor
 .github/workflows/lint.yaml          pull requests: super-linter
 .github/workflows/sync.yaml          schedule and main: tag new releases, dispatch release.yaml on main
@@ -131,13 +132,22 @@ mise.toml, mise.lock                 Rust, cargo-zigbuild, zig, protoc, goreleas
   aardvark-dns 2.0 or newer and provide `container-network-stack (= 2)` like Debian's
   package; the deb breaks aardvark-dns older than 2.0. The rpm recommendation is
   epoch-aware: RHEL 9 ships aardvark-dns 1.17 with epoch 3.
+- The binaries are compiled once, in `test.yaml`'s `build` job, which has no secrets and a
+  read-only token: cargo runs the build scripts and proc macros of every crate there.
+  The `package` job of `test.yaml` and the `release` job of `release.yaml` take those
+  binaries as an artifact and run goreleaser with [`hack/prebuilt/`](hack/prebuilt) first
+  on `PATH`: its `cargo` hands goreleaser the prebuilt binary instead of compiling, its
+  `rustup` does nothing. So no code from a crate runs in the job that holds the GPG key,
+  the release token and the signing identity, and the released binaries are the tested
+  ones. Never build in the `release` job.
 - goreleaser signs `checksums.txt` with cosign (keyless), syft writes an SBOM per archive
   from the `Cargo.lock` inside it, and the packages are signed with the GPG key from the
   `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets.
 
 ### Tests
 
-[`test.yaml`](.github/workflows/test.yaml) builds one release without publishing, then:
+[`test.yaml`](.github/workflows/test.yaml) builds one release without publishing, packages
+the binaries in a second job the way `release.yaml` does, then:
 
 - [`hack/functional-test.sh`](hack/functional-test.sh) runs
   [`test/functional.bats`](test/functional.bats) in a privileged container of upstream's
@@ -171,11 +181,12 @@ mise exec -C .build -- .build/hack/functional-test.sh dist
   [`release.yaml`](.github/workflows/release.yaml) on `main`, at most
   `MAX_RELEASES_PER_RUN` per run (repository variable, default 10).
 - `release.yaml` runs on `main` only, takes the upstream tag as `version`, runs
-  `test.yaml`, creates the draft release with binaries, packages, signatures and
-  attestations, and publishes it. Its `distribution` job starts `publish.yaml` in the
-  distribution repository with a token of the organization's GitHub App (secrets
-  `APP_AUTOMATION_CLIENT_ID` and `APP_AUTOMATION_PRIVATE_KEY`); it is skipped while
-  those are not set, and the distribution's schedule picks the release up.
+  `test.yaml`, creates the draft release from the binaries `test.yaml` built, with
+  packages, signatures and attestations, and publishes it. Its `distribution` job starts
+  `publish.yaml` in the distribution repository with a token of the organization's
+  GitHub App (secrets `APP_AUTOMATION_CLIENT_ID` and `APP_AUTOMATION_PRIVATE_KEY`); it
+  is skipped while those are not set, and the distribution's schedule picks the release
+  up.
 - `sync.yaml` does nothing until the repository variable `RELEASES_ENABLED` is `true`.
   Starting releases by hand:
 
