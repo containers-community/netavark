@@ -1,0 +1,151 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Runs in a checkout of upstream netavark at a release tag, with this repository in
+# .build/ (see .github/actions/setup):
+#   goreleaser release --config .build/.goreleaser.yaml
+# netavark is built with cargo-zigbuild for both architectures on one runner, statically
+# against musl. `cargo --locked` builds exactly the crates in upstream's Cargo.lock, and
+# cargo checks each crate against the checksum there, so neither the checkout nor this
+# repository can alter the dependencies.
+# GPG_KEY_PATH names the GPG private key that signs the deb and rpm packages; unset
+# means unsigned. The release stays a draft: release.yaml's publish job publishes it and
+# decides whether it becomes GitHub's latest release.
+version: 2
+
+project_name: netavark
+
+before:
+  hooks:
+    - .build/hack/generate-systemd.sh .build/generated/systemd
+
+builds:
+  - id: netavark
+    builder: rust
+    binary: netavark
+    targets:
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
+    flags:
+      - --release
+      - --locked
+      - --bin=netavark
+    env:
+      # netavark's build.rs writes the build time into `netavark version`; the commit time
+      # keeps the binary reproducible.
+      - SOURCE_DATE_EPOCH={{ .CommitTimestamp }}
+      # Upstream's release profile keeps symbols; cargo strips them like `ld -s`.
+      - CARGO_PROFILE_RELEASE_STRIP=symbols
+      # The same paths in the binary wherever the runner keeps the checkout and cargo's
+      # crates (both under $HOME); rustc applies the last matching prefix.
+      - RUSTFLAGS=--remap-path-prefix={{ .Env.HOME }}=/home --remap-path-prefix={{ .Env.PWD }}=/netavark
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: netavark
+    ids: [netavark]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - src: LICENSE
+      # The crates in the binary, for the SBOMs (syft reads Cargo.lock).
+      - src: Cargo.lock
+      - src: .build/generated/systemd/*
+        dst: systemd/system
+        strip_parent: true
+  - id: binary
+    ids: [netavark]
+    formats: [binary]
+    name_template: "{{ .Binary }}-{{ .Os }}-{{ .Arch }}"
+
+# Replaces the distribution's netavark. Epoch 5 sorts above every distribution version
+# (Fedora uses epoch 2, RHEL 9 epoch 3, RHEL 10 epoch 4, Debian and Ubuntu none), so
+# upgrades do not switch back to an older netavark. netavark 2.0 creates firewall rules
+# with nftables only, through the nft command.
+nfpms:
+  - id: netavark
+    ids: [netavark]
+    package_name: netavark
+    file_name_template: "{{ .ConventionalFileName }}"
+    formats: [deb, rpm]
+    vendor: containers-community
+    homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
+    maintainer: containers-community <https://github.com/{{ .Env.GITHUB_REPOSITORY }}/issues>
+    description: |-
+      Community-built static netavark (upstream: github.com/containers/netavark).
+      Container network stack for podman and buildah.
+    license: Apache-2.0
+    bindir: /usr/libexec/podman
+    epoch: "5"
+    contents:
+      - src: .build/generated/systemd/*
+        dst: /usr/lib/systemd/system/
+      - src: LICENSE
+        dst: /usr/share/doc/netavark/LICENSE
+    # Signed with the GPG key of the distribution repository when GPG_KEY_PATH is set;
+    # the passphrase comes from NFPM_PASSPHRASE.
+    rpm:
+      group: Applications/System
+      signature:
+        key_file: '{{ envOrDefault "GPG_KEY_PATH" "" }}'
+    deb:
+      signature:
+        key_file: '{{ envOrDefault "GPG_KEY_PATH" "" }}'
+      # aardvark-dns 1.x does not work with netavark 2.
+      breaks:
+        - aardvark-dns (<< 2.0.0)
+    overrides:
+      deb:
+        provides:
+          - container-network-stack (= 2)
+        dependencies:
+          - nftables
+        recommends:
+          - aardvark-dns (>= 2.0.0)
+      rpm:
+        provides:
+          - container-network-stack = 2
+        dependencies:
+          - nftables
+        # 2.0 or newer within epoch 2 (Fedora) or from epoch 3 on: RHEL 9's 3:1.17 is too
+        # old despite its epoch.
+        recommends:
+          - ((aardvark-dns >= 2:2.0.0 with aardvark-dns < 3:0) or aardvark-dns >= 3:2.0.0)
+    mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --bundle=${signature}
+      - ${artifact}
+      - --yes
+    artifacts: checksum
+
+release:
+  # Published by release.yaml's publish job.
+  draft: true
+  replace_existing_draft: true
+  # The checkout's origin is upstream; releases go to this repository instead.
+  github:
+    owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
+    name: '{{ envOrDefault "GITHUB_REPOSITORY_NAME" .ProjectName }}'
+  make_latest: "false"
+  prerelease: auto
+  header: |
+    Community-maintained static build of [netavark {{ .Tag }}](https://github.com/containers/netavark/releases/tag/{{ .Tag }}).
+    Not an official release of the netavark project.
+    Built by the pipeline at [{{ envOrDefault "GITHUB_REPOSITORY" "containers-community/netavark" }}@{{ envOrDefault "PIPELINE_COMMIT" "main" }}](https://github.com/{{ envOrDefault "GITHUB_REPOSITORY" "containers-community/netavark" }}/commit/{{ envOrDefault "PIPELINE_COMMIT" "main" }}); the release's Git tag only anchors the release.
+
+    `netavark` is linked statically against musl (cargo-zigbuild). It goes to `/usr/libexec/podman/netavark`, where podman and buildah look for it.
+    It needs `nft` (nftables) from your distribution and works with aardvark-dns 2.0 or newer.
+    Crates were fetched from crates.io and checked against upstream's Cargo.lock (`cargo --locked`).
+
+changelog:
+  disable: true

@@ -1,0 +1,40 @@
+name: Set up build
+description: >-
+  Expects upstream netavark checked out at a release tag in the workspace root and this
+  repository in .build/. Hides .build/ from git, so goreleaser sees a clean upstream
+  checkout, and installs the tools from mise.toml (Rust, cargo-zigbuild, zig, protoc,
+  goreleaser, syft, cosign, bats).
+
+runs:
+  using: composite
+  steps:
+    # setup-zig keeps zig's caches in .zig-cache/ of the workspace; cargo builds into
+    # target/.
+    - name: Hide .build from git
+      shell: bash
+      run: |
+        printf '/.build/\n/dist/\n/.zig-cache/\n/target/\n' >> .git/info/exclude
+        if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+          git status --short --untracked-files=all
+          echo "::error::upstream checkout is not clean"
+          exit 1
+        fi
+
+    # The tools from .build/mise.toml, checked against .build/mise.lock (versions and
+    # download checksums). Their bin directories, not the shims, go on PATH, so the tools
+    # also run outside .build/. The Rust toolchain comes from rustup; goreleaser adds the
+    # musl targets.
+    - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      with:
+        working_directory: .build
+        add_shims_to_path: false
+        cache: false
+
+    - name: Show toolchain
+      shell: bash
+      run: |
+        rustc --version
+        cargo --version
+        cargo zigbuild --help >/dev/null
+        zig version
+        protoc --version

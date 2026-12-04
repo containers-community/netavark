@@ -1,0 +1,178 @@
+name: release
+run-name: ${{ inputs.version }}
+
+# Releases the upstream version given as input: GitHub release with binaries, signed
+# deb/rpm packages, SBOMs, cosign signature and build provenance. test.yaml (build,
+# functional and package tests) has to pass first, and the release stays a draft until
+# the publish job. apt and dnf get the packages through the distribution repository,
+# which indexes the release assets (github.com/containers-community/distribution); the
+# last job starts its publish workflow.
+#
+# Runs on main only, so every release is built by the current pipeline and signed with
+# one identity: release.yaml@refs/heads/main for checksums.txt. The release's tag is
+# created by sync.yaml on the repository's first commit: it anchors the GitHub release
+# and nothing else; the pipeline commit is named in the release notes. Started by
+# sync.yaml, or by hand:
+#   gh workflow run release.yaml --ref main -f version=v2.1.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Upstream tag, e.g. v2.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  # Before the long build: the ref, for the signing identity, and the release's tag.
+  check:
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check ref
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::release.yaml must run on main (--ref main), not ${GITHUB_REF}"
+          exit 1
+
+      # The tag anchors the GitHub release; goreleaser would otherwise create it on main.
+      - name: Check tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" --silent; then
+            echo "::error::no tag ${VERSION} in this repository; sync.yaml creates it"
+            exit 1
+          fi
+
+  test:
+    needs: check
+    uses: ./.github/workflows/test.yaml
+    with:
+      version: ${{ inputs.version }}
+
+  release:
+    needs: test
+    runs-on: ubuntu-26.04
+    name: release (${{ inputs.version }})
+    permissions:
+      contents: write # GitHub release
+      id-token: write # cosign keyless signing and attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: containers/netavark
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .build
+          persist-credentials: false
+
+      - uses: ./.build/.github/actions/setup
+
+      # Key for the deb/rpm signatures; the public key is published by the distribution
+      # repository (packaging/gpg.asc there).
+      - name: Import GPG key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          key="${RUNNER_TEMP}/gpg-private.asc"
+          printf '%s\n' "${GPG_PRIVATE_KEY}" > "${key}"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --import "${key}" <<< "${GPG_PASSPHRASE}"
+          echo "GPG_KEY_PATH=${key}" >> "$GITHUB_ENV"
+
+      - name: Release
+        run: goreleaser release --config .build/.goreleaser.yaml --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY_NAME: ${{ github.event.repository.name }}
+          PIPELINE_COMMIT: ${{ github.sha }}
+          NFPM_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      # Before the release is published: a failed attestation leaves a draft, which the
+      # next sync.yaml run replaces.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Remove GPG key
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/gpg-private.asc"
+          gpgconf --kill gpg-agent
+
+  publish:
+    needs: release
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write # publish the release
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack/upstream-releases.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # GitHub's latest release follows the newest upstream release by version, not
+      # upstream's GitHub "latest" flag. Asked here, right before publishing, not when the
+      # run starts: a run still going when upstream releases a newer version must not take
+      # latest back.
+      - name: Publish release
+        run: |
+          set -o pipefail
+          latest="$(hack/upstream-releases.sh | tail -1)"
+          gh release edit "${VERSION}" --repo "${GITHUB_REPOSITORY}" --draft=false \
+            --latest="$([[ "${VERSION}" == "${latest}" ]] && echo true || echo false)"
+
+  # apt and dnf: starts the distribution repository's publish workflow, so the new
+  # packages are in its APT and RPM indices within minutes. Its schedule stays as the
+  # fallback, which also covers a failure here. The token is from the organization's
+  # GitHub App and can only start workflows there. Skipped while the App's secrets are
+  # not set up.
+  distribution:
+    needs: publish
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: Check App secrets
+        id: app
+        env:
+          CLIENT_ID: ${{ secrets.APP_AUTOMATION_CLIENT_ID }}
+        run: |
+          if [[ -z "${CLIENT_ID}" ]]; then
+            echo "::notice::APP_AUTOMATION_CLIENT_ID is not set, the distribution picks the release up on its schedule"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.app.outputs.enabled == 'true'
+        id: app-token
+        with:
+          client-id: ${{ secrets.APP_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.APP_AUTOMATION_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: distribution
+          permission-actions: write
+
+      - name: Start the distribution publish workflow
+        if: steps.app.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh workflow run publish.yaml --repo "${GITHUB_REPOSITORY_OWNER}/distribution" --ref main

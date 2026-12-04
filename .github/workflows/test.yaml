@@ -1,0 +1,58 @@
+name: test
+
+# Builds one upstream release without publishing anything, then
+# - runs podman with it as root and rootless (hack/functional-test.sh, bats-core): bridge
+#   network, name resolution through aardvark-dns, a published port;
+# - installs the deb and rpm packages on Debian 12/13, Ubuntu 24.04/26.04, AlmaLinux 9/10
+#   and Fedora 43 over the distribution's own netavark (hack/package-test.sh).
+#
+# Upstream's integration tests are not run: they need a test VM set up by upstream's CI.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Upstream tag, e.g. v2.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: containers/netavark
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .build
+          persist-credentials: false
+
+      - uses: ./.build/.github/actions/setup
+
+      - name: Build
+        run: goreleaser release --config .build/.goreleaser.yaml --clean --skip=publish,sign
+
+      - name: Smoke test
+        run: |
+          for binary in dist/netavark_*-unknown-linux-musl/netavark; do
+            file "${binary}" | tee /dev/stderr | grep -q 'statically linked'
+          done
+          dist/netavark_x86_64-unknown-linux-musl/netavark version
+
+      # Ubuntu 26.04, like 24.04, denies unprivileged user namespaces to unconfined
+      # processes, which the rootless tests need.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Functional tests
+        run: .build/hack/functional-test.sh dist
+
+      - name: Package tests
+        run: .build/hack/package-test.sh dist
