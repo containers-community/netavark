@@ -13,7 +13,7 @@ setup_file() {
 }
 
 teardown_file() {
-  podman rm -f -t 0 server >/dev/null 2>&1 || true
+  podman rm -f -t 0 server published >/dev/null 2>&1 || true
   podman network rm -f "${NETWORK}" >/dev/null 2>&1 || true
 }
 
@@ -54,19 +54,18 @@ teardown_file() {
 
 @test "published port" {
   podman run -d --name published --network "${NETWORK}" -p 127.0.0.1:18080:8080 "${IMAGE}" \
-    sh -c 'while true; do echo published | nc -l -p 8080; done'
-  output=""
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    output="$(curl -s --max-time 2 http://127.0.0.1:18080 2>/dev/null || true)"
-    [[ -z "${output}" ]] || break
-    sleep 1
-  done
-  podman rm -f -t 0 published >/dev/null
+    sh -c 'while true; do printf "HTTP/1.0 200 OK\r\n\r\npublished\n" | nc -l -p 8080; done' >/dev/null
+  run curl -s --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/
+  [ "${status}" -eq 0 ]
   expect_output published
 }
 
+# On a network of its own: removing the containers above can fail inside the test
+# container (rootless netns teardown), which teardown_file ignores.
 @test "network rm" {
-  podman rm -f -t 0 server >/dev/null
-  run podman network rm "${NETWORK}"
+  podman network create "${NETWORK}-rm" >/dev/null
+  run podman network rm "${NETWORK}-rm"
   [ "${status}" -eq 0 ]
+  run podman network exists "${NETWORK}-rm"
+  [ "${status}" -eq 1 ]
 }
