@@ -10,7 +10,6 @@ making any change and follow it, in particular:
 - [Rules](CONTRIBUTING.md#rules)
 - [AI guidance](CONTRIBUTING.md#ai-guidance)
 - [How the build works](CONTRIBUTING.md#how-the-build-works)
-- [Build and test locally](CONTRIBUTING.md#build-and-test-locally)
 - [Tests](CONTRIBUTING.md#tests)
 - [CI and release workflows](CONTRIBUTING.md#ci-and-release-workflows)
 
