@@ -1,7 +1,7 @@
-[![CI](https://github.com/containers-community/netavark/actions/workflows/ci.yaml/badge.svg)](https://github.com/containers-community/netavark/actions/workflows/ci.yaml)
-[![Release](https://github.com/containers-community/netavark/actions/workflows/release.yaml/badge.svg)](https://github.com/containers-community/netavark/actions/workflows/release.yaml)
-[![GitHub license](https://img.shields.io/github/license/containers-community/netavark)](https://github.com/containers-community/netavark/blob/main/LICENSE)
-[![Current Release](https://img.shields.io/github/release/containers-community/netavark.svg?logo=github)](https://github.com/containers-community/netavark/releases/latest)
+[![CI](https://github.com/podman-container-tools-community/netavark/actions/workflows/ci.yaml/badge.svg)](https://github.com/podman-container-tools-community/netavark/actions/workflows/ci.yaml)
+[![Release](https://github.com/podman-container-tools-community/netavark/actions/workflows/release.yaml/badge.svg)](https://github.com/podman-container-tools-community/netavark/actions/workflows/release.yaml)
+[![GitHub license](https://img.shields.io/github/license/podman-container-tools-community/netavark)](https://github.com/podman-container-tools-community/netavark/blob/main/LICENSE)
+[![Current Release](https://img.shields.io/github/release/podman-container-tools-community/netavark.svg?logo=github)](https://github.com/podman-container-tools-community/netavark/releases/latest)
 
 # netavark (community build)
 
@@ -21,7 +21,7 @@ provides:
 - `.deb` and `.rpm` packages that replace the distribution's `netavark` package,
 - every upstream release from 2.0 on.
 
-netavark starts [aardvark-dns](https://github.com/containers-community/aardvark-dns)
+netavark starts [aardvark-dns](https://github.com/podman-container-tools-community/aardvark-dns)
 for container name resolution, built here the same way. netavark 2 creates firewall
 rules with nftables only: the packages depend on the distribution's `nftables`.
 
@@ -30,7 +30,7 @@ rules with nftables only: the packages depend on the distribution's `nftables`.
 ### Packages
 
 The packages are published through the
-[distribution](https://github.com/containers-community/distribution) repository.
+[distribution](https://github.com/podman-container-tools-community/distribution) repository.
 They use epoch 5, above every distribution's netavark (Fedora 2, RHEL 9 3, RHEL 10 4,
 Debian and Ubuntu none), so they replace it and later distribution updates don't switch
 back. On Debian and Ubuntu, installing them removes the distribution's aardvark-dns 1.x,
@@ -53,7 +53,7 @@ Download the binary (or archive, or package), `checksums.txt` and
 
    ```sh
    cosign verify-blob \
-     --certificate-identity https://github.com/containers-community/netavark/.github/workflows/release.yaml@refs/heads/main \
+     --certificate-identity https://github.com/podman-container-tools-community/netavark/.github/workflows/release.yaml@refs/heads/main \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      --bundle checksums.txt.sigstore.json \
      checksums.txt
@@ -68,8 +68,16 @@ Download the binary (or archive, or package), `checksums.txt` and
 3. **Build provenance** (optional, needs the GitHub CLI):
 
    ```sh
-   gh attestation verify netavark-linux-amd64 --repo containers-community/netavark
+   gh attestation verify netavark-linux-amd64 --repo podman-container-tools-community/netavark
    ```
+
+Releases up to v2.1.0 were built before this repository moved here from the
+`containers-community` organization: verify those with `containers-community` in place of
+`podman-container-tools-community` in the identity and in `--repo`. Their packages are
+signed with the containers-community key (fingerprint
+`B9D5 3525 D52C 03C8 56ED 38D3 54CB 7EDE 7DE7 72B1`), later ones with the key of the
+[distribution](https://github.com/podman-container-tools-community/distribution)
+repository.
 
 `netavark version` shows the upstream commit and the build target
 (`x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`). Every release has an SBOM
@@ -104,10 +112,10 @@ goreleaser and the other tools pinned in [`mise.toml`](mise.toml)):
 ```sh
 git clone --branch v2.1.0 https://github.com/containers/netavark
 cd netavark
-git clone https://github.com/containers-community/netavark .build
+git clone https://github.com/podman-container-tools-community/netavark .build
 printf '/.build/\n/dist/\n/.zig-cache/\n/target/\n' >> .git/info/exclude
 mise install -C .build
-GITHUB_REPOSITORY=containers-community/netavark GITHUB_REPOSITORY_OWNER=containers-community \
+GITHUB_REPOSITORY=podman-container-tools-community/netavark GITHUB_REPOSITORY_OWNER=podman-container-tools-community \
   mise exec -C .build -- goreleaser release --config .build/.goreleaser.yaml --clean --skip=publish,sign
 sha256sum dist/netavark_*-unknown-linux-musl/netavark
 ```

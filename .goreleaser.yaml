@@ -67,9 +67,9 @@ nfpms:
     package_name: netavark
     file_name_template: "{{ .ConventionalFileName }}"
     formats: [deb, rpm]
-    vendor: containers-community
+    vendor: podman-container-tools-community
     homepage: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
-    maintainer: containers-community <https://github.com/{{ .Env.GITHUB_REPOSITORY }}/issues>
+    maintainer: podman-container-tools-community <https://github.com/{{ .Env.GITHUB_REPOSITORY }}/issues>
     description: |-
       Community-built static netavark (upstream: github.com/containers/netavark).
       Container network stack for podman and buildah.
@@ -141,7 +141,7 @@ release:
   header: |
     Community-maintained static build of [netavark {{ .Tag }}](https://github.com/containers/netavark/releases/tag/{{ .Tag }}).
     Not an official release of the netavark project.
-    Built by the pipeline at [{{ envOrDefault "GITHUB_REPOSITORY" "containers-community/netavark" }}@{{ envOrDefault "PIPELINE_COMMIT" "main" }}](https://github.com/{{ envOrDefault "GITHUB_REPOSITORY" "containers-community/netavark" }}/commit/{{ envOrDefault "PIPELINE_COMMIT" "main" }}); the release's Git tag only anchors the release.
+    Built by the pipeline at [{{ envOrDefault "GITHUB_REPOSITORY" "podman-container-tools-community/netavark" }}@{{ envOrDefault "PIPELINE_COMMIT" "main" }}](https://github.com/{{ envOrDefault "GITHUB_REPOSITORY" "podman-container-tools-community/netavark" }}/commit/{{ envOrDefault "PIPELINE_COMMIT" "main" }}); the release's Git tag only anchors the release.
 
     `netavark` is linked statically against musl (cargo-zigbuild). It goes to `/usr/libexec/podman/netavark`, where podman and buildah look for it.
     It needs `nft` (nftables) from your distribution and works with aardvark-dns 2.0 or newer.
