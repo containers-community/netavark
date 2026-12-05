@@ -82,6 +82,9 @@ per archive (`<archive>.sbom.json`), listing the crates from `Cargo.lock`.
 - The crates are fetched from crates.io with `cargo --locked`: cargo builds exactly the
   versions in upstream's `Cargo.lock` and checks every download against its checksum
   there.
+- The binaries are compiled in a job without secrets. The job that signs and publishes
+  takes them from there and compiles nothing, so a crate's build script never runs
+  next to the signing key.
 - Builds are reproducible: the build time in the binary is the upstream commit's time,
   build paths are remapped and symbols stripped.
 - Releases are built and signed only by `release.yaml` on `main`, keyless with cosign

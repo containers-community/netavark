@@ -54,5 +54,51 @@ jobs:
       - name: Functional tests
         run: .build/hack/functional-test.sh dist
 
+      # For the package job here and the release job of release.yaml, which package and
+      # sign these binaries without compiling anything.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries-${{ inputs.version }}
+          overwrite: true
+          path: dist/netavark_*-unknown-linux-musl/netavark
+          if-no-files-found: error
+          retention-days: 1
+
+  # The archives and packages as release.yaml makes them: from the binaries of the build
+  # job, in a job without a Rust toolchain (hack/prebuilt/). A build script of a crate
+  # therefore never runs where release.yaml holds the signing key.
+  package:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: containers/netavark
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .build
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries-${{ inputs.version }}
+          path: ${{ runner.temp }}/prebuilt
+
+      - uses: ./.build/.github/actions/setup
+        with:
+          prebuilt: ${{ runner.temp }}/prebuilt
+
+      - name: Package
+        run: goreleaser release --config .build/.goreleaser.yaml --clean --skip=publish,sign
+
+      - name: Check that the packaged binaries are the tested ones
+        run: |
+          for binary in "${RUNNER_TEMP}"/prebuilt/*/netavark; do
+            cmp "${binary}" "dist/$(basename "$(dirname "${binary}")")/netavark"
+          done
+
       - name: Package tests
         run: .build/hack/package-test.sh dist

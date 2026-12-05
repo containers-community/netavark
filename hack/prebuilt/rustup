@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stand-in for rustup next to the cargo stand-in: goreleaser runs
+#   rustup target add <target>
+# before it builds, and the prebuilt binaries need no toolchain.
+set -euo pipefail
+
+if [[ "${1:-} ${2:-}" != "target add" ]]; then
+  echo "prebuilt rustup: unexpected call: rustup $*" >&2
+  exit 1
+fi
