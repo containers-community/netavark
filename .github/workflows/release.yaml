@@ -6,7 +6,7 @@ run-name: ${{ inputs.version }}
 # functional and package tests) has to pass first; the release job packages and signs
 # the binaries that test.yaml built, without compiling, and the release stays a draft until
 # the publish job. apt and dnf get the packages through the distribution repository,
-# which indexes the release assets (github.com/containers-community/distribution); the
+# which indexes the release assets (github.com/podman-container-tools-community/distribution); the
 # last job starts its publish workflow.
 #
 # Runs on main only, so every release is built by the current pipeline and signed with
